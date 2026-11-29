@@ -1,6 +1,10 @@
 {
   "name": "decky-helixsr",
   "version": "0.13.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PeroTuncay/DeckyHelixSRManager.git"
+  },
   "description": "Install HelixSR (DLSS-based FSR 3.1 replacement) into Steam games, directly or through OptiScaler",
   "type": "module",
   "scripts": {
