@@ -71,7 +71,7 @@ OptiScaler.
 > HelixSR as `nvngx.dll` next to the game's exe), which the plugin doesn't offer itself. A setup whose layout the plugin
 > doesn't recognize isn't run.
 >
-> **From 3.0** (tested with 3.1.0 and 3.2.0; 3.3.0 and 3.4.0 checked), the DLL a release puts into games is **HLX FSR 4**: AMD's FSR 4 network on
+> **From 3.0** (tested with 3.1.0 and 3.2.0; 3.3.0, 3.4.0 and 3.4.1 checked), the DLL a release puts into games is **HLX FSR 4**: AMD's FSR 4 network on
 > HelixSR's pipeline, as `HLX-FSR4/amd_fidelityfx_upscaler_dx12.dll`. Its setup builds HLX FSR 4's shaders from AMD's
 > FSR 4 driver file, but downloads that file only after a yes on a terminal. So the plugin runs the setup as before
 > (still never with `--yes`), then a second step: the release's `helixsr_setup.py --fg-only --no-fg --yes`, which only
@@ -81,7 +81,7 @@ OptiScaler.
 > decides once, early, that the Deck's GPU can't do DLSS and quietly uses its FSR 2.1.2 instead. So the plugin doesn't
 > offer HLX DLSS; it offers HelixSR 2.0.0's network next to HLX FSR 4 instead.
 >
-> **From 3.2.1** (checked with 3.3.0 and 3.4.0) a release also has **HLX FSR 4 Full**: AMD's full FSR 4 network, sharper and slower
+> **From 3.2.1** (checked with 3.3.0, 3.4.0 and 3.4.1) a release also has **HLX FSR 4 Full**: AMD's full FSR 4 network, sharper and slower
 > than HLX FSR 4. HelixSR ships it for HelixSR Scaler's list only
 > (`helixsr-scaler/OptiScaler/custom/HLX FSR 4 Full/ffx/`); the plugin offers it in a game's own OptiScaler next to
 > HLX FSR 4. Up to 3.3.0 it runs on the AMD FSR SDK DLL the release ships, which the plugin puts next to it; from
