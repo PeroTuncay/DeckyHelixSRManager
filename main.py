@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import struct
@@ -36,6 +37,7 @@ SETUP_LOG = Path(decky.DECKY_PLUGIN_LOG_DIR) / "helixsr-setup.log"
 SETUP_DIR = RUNTIME_DIR / "setup"
 SETUP_STATUS = SETUP_DIR / "status.json"   # tag, pid, start time: survives plugin restarts
 SETUP_RC = SETUP_DIR / "exit-code"         # written by the wrapper shell when the setup ends
+SETUP_WINE = SETUP_DIR / "wine"            # a `wine` for the setup when its Proton is on another Steam library
 SETUP_TMP = SETUP_DIR / "tmp"              # TMPDIR for the setup, so its work folder can be watched
 DOWNLOAD = {}                               # the download in progress (tag, zip path, expected size, phase)
 
@@ -2649,6 +2651,54 @@ def which(name):
     return shutil.which(name, path=clean_env()["PATH"])
 
 
+# where helixsr-setup.sh (every release so far) looks for Wine itself, before a `wine` on PATH
+SETUP_WINE_GLOBS = (".local/share/Steam/steamapps/common/Proton*/files/bin/wine",
+                    ".steam/steam/steamapps/common/Proton*/files/bin/wine",
+                    ".local/share/Steam/compatibilitytools.d/*/files/bin/wine",
+                    ".steam/root/compatibilitytools.d/*/files/bin/wine")
+
+
+def runnable(p):
+    return p.is_file() and os.access(p, os.X_OK)
+
+
+def setup_finds_wine():
+    """Whether HelixSR's setup finds a Wine by itself: a Proton in the internal Steam library, or `wine` on PATH."""
+    return any(runnable(w) for pat in SETUP_WINE_GLOBS for w in HOME.glob(pat)) or bool(which("wine"))
+
+
+def proton_wines():
+    """Every installed Proton's wine: Valve's Proton in each Steam library (the SD card's too), then custom builds."""
+    found = [w for sa in steamapps_dirs() for w in sorted((sa / "common").glob("Proton*/files/bin/wine"))]
+    found += [w for root in steam_roots() for w in sorted((root / "compatibilitytools.d").glob("*/files/bin/wine"))]
+    out, seen = [], set()
+    for w in found:
+        key = os.path.realpath(w)
+        if key not in seen and runnable(w):
+            seen.add(key)
+            out.append(w)
+    return out
+
+
+def setup_wine_path():
+    """A folder to put first on the setup's PATH, holding a `wine` that runs a Proton the setup doesn't look for (one
+    on another Steam library, e.g. the SD card, when Steam's default library is there). None when the setup finds one
+    by itself or no Proton is installed. HelixSR's setup takes a `wine` from PATH, so its files stay unchanged."""
+    if setup_finds_wine():
+        return None
+    wines = proton_wines()
+    if not wines:
+        return None
+    real = wines[0]
+    shutil.rmtree(SETUP_WINE, ignore_errors=True)
+    d = SETUP_WINE / real.parents[2].name / "files" / "bin"   # the setup names the Proton by this folder
+    d.mkdir(parents=True)
+    w = d / "wine"
+    w.write_text(f'#!/bin/sh\nexec {shlex.quote(str(real))} "$@"\n')
+    w.chmod(0o755)
+    return d, real
+
+
 def setup_diagnostics():
     """What the setup depends on, checked the way helixsr-setup.sh looks for it."""
     data = HOME / ".local/share/HelixSR"
@@ -2677,14 +2727,14 @@ def setup_diagnostics():
             p.stderr.decode(errors="replace").strip()[-200:] or f"curl exit {p.returncode}")
     except (OSError, subprocess.TimeoutExpired) as e:
         add("GitHub reachable", False, str(e))
-    wines = []
-    for pat in (".local/share/Steam/steamapps/common/Proton*/files/bin/wine",
-                ".steam/steam/steamapps/common/Proton*/files/bin/wine",
-                ".local/share/Steam/compatibilitytools.d/*/files/bin/wine",
-                ".steam/root/compatibilitytools.d/*/files/bin/wine"):
-        wines += [str(w) for w in HOME.glob(pat) if os.access(w, os.X_OK)]
-    add("Proton (runs the shader compiler)", bool(wines), wines[0] if wines else
-        "no Proton found: install any Proton version in Steam (e.g. run a Windows game once)")
+    own = next((w for pat in SETUP_WINE_GLOBS for w in HOME.glob(pat) if runnable(w)), None) or which("wine")
+    wines = proton_wines()
+    if own or not wines:
+        add("Proton (runs the shader compiler)", bool(own), str(own) if own else
+            "no Proton found: install any Proton version in Steam (e.g. run a Windows game once)")
+    else:
+        add("Proton (runs the shader compiler)", True, f"{wines[0]} (on another Steam library, where HelixSR's setup "
+                                                       f"doesn't look: the plugin hands it to the setup)")
     py = data / "python/bin/python3"
     for label, exe in (("Portable Python", py), ("System Python", which("python3"))):
         if not exe or not Path(exe).exists():
@@ -2951,6 +3001,9 @@ class Plugin:
             SETUP_RC.unlink()
         env = clean_env()
         env["TMPDIR"] = str(SETUP_TMP)
+        wine = setup_wine_path()
+        if wine:
+            env["PATH"] = f"{wine[0]}:{env['PATH']}"
         dll = release_dll(d)
         freeware = "HelixSR Freeware License" in script.read_text(errors="replace")
         nvidia = dlss_download(d) if freeware else None
@@ -2971,6 +3024,9 @@ class Plugin:
             return {"ok": False, "error": str(e)}
         with open(SETUP_LOG, "wb") as log:
             log.write(f"[decky] {time.ctime()}: running {' '.join(cmd[1:])}\n".encode())
+            if wine:
+                log.write(f"[decky] Proton for the shader compiler: {wine[1]} (another Steam library, where the "
+                          f"setup doesn't look)\n".encode())
             log.flush()
             # A wrapper shell records the exit code in a file, so the result is known even if Decky restarts the
             # plugin meanwhile. The user agreed to NVIDIA's DLSS download in the confirmation dialog: up to 1.8.1 by
